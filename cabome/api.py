@@ -3,9 +3,10 @@
 api.py
 
 CaBOme's HTTP API, the same for every brick. Everything is DUL; every route
-except /health needs the access token ("Authorization: Bearer <token>").
+except /health and /pair needs the access token ("Authorization: Bearer <token>").
 
     GET  /health                           alive? (no token, no detail)
+    POST /pair                             the token, to a CaBO on this same machine only
     GET  /manifest                         types, actions, settings, health
     GET  /config                           settings in use
     POST /config                           apply settings  {key: value, ...}
@@ -26,6 +27,8 @@ from . import __version__, auth
 from .bricks import ConfigError
 from .core import Hub, HubError
 
+# Clients allowed to ask for the token without having it: this machine only.
+LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
 # Actions answered by another route than POST /actions.
 CONTENT_ACTIONS = {"media_file.read": "GET /data/media_file/{id}/content"}
 
@@ -54,6 +57,20 @@ def create_app(hub: Hub, token: str) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/pair")
+    def pair(request: Request) -> dict[str, str]:
+        """Give the token to a CaBO running on this same machine.
+
+        Any program of this machine could read the token file anyway; a
+        CaBO elsewhere must be given the token by hand.
+        """
+        host = request.client.host if request.client else ""
+        if host not in LOOPBACK_HOSTS:
+            logging.warning("Pairing refused to %s", host or "an unknown client")
+            raise HTTPException(status_code=403, detail="Appairage réservé à cette machine")
+        logging.info("Token given to a local client")
+        return {"token": token}
 
     @app.get("/manifest", dependencies=guarded)
     def manifest() -> Manifest:

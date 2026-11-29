@@ -170,3 +170,12 @@ def test_content_route_local_only(client, camera):
     response = client.get(f"/data/media_file/{photo['id']}/content?local_only=true",
                           headers=AUTH)
     assert response.status_code == 200
+
+
+def test_pair_gives_the_token_to_this_machine_only(hub):
+    local = TestClient(create_app(hub, TOKEN), client=("127.0.0.1", 50000))
+    assert local.post("/pair").json() == {"token": TOKEN}
+    remote = TestClient(create_app(hub, TOKEN), client=("192.168.1.20", 50000))
+    response = remote.post("/pair")
+    assert response.status_code == 403
+    assert "token" not in response.json()

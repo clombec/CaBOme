@@ -25,11 +25,12 @@ manifest.
 
 ## HTTP API
 
-Every route except `/health` needs `Authorization: Bearer <token>`.
+Every route except `/health` and `/pair` needs `Authorization: Bearer <token>`.
 
 | Route | Content |
 |---|---|
 | `GET /health` | `{"status": "ok"}` when running |
+| `POST /pair` | the token, to a CaBO on this same machine only (no token needed) |
 | `GET /manifest` | DUL manifest: types, actions, settings, health |
 | `GET /config` / `POST /config` | settings in use / apply settings (`{key: value}`, only what changes) |
 | `GET /data/{kind}` | records of one type, e.g. `/data/media_file` |
