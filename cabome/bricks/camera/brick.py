@@ -72,6 +72,9 @@ OFFLINE_RETRY_INTERVAL = 5.0  # seconds between two checks while the card is off
 # Seconds before retrying after an unexpected error in the watcher.
 UNEXPECTED_ERROR_RETRY_SECONDS = 60
 THUMBNAIL_CACHE_SIZE = 2000
+# Why device.clear sent nothing, in its result's data["reason"].
+REASON_OFFLINE = "offline"
+REASON_COPY_FOLDER = "copy_folder"
 
 MEDIA_FIELDS = ["source", "name", "path", "taken_at", "size", "media_kind",
                 "has_thumbnail", "copied"]
@@ -595,20 +598,23 @@ class CameraBrick(Brick):
         """
         source = self._source
         if not source.is_reachable():
-            return ActionResult(outcome=Outcome.NOT_SENT, message="Appareil photo hors ligne")
+            return ActionResult(outcome=Outcome.NOT_SENT, message="Appareil photo hors ligne",
+                                data={"reason": REASON_OFFLINE})
         try:
             files = source.list_files()
         except (OSError, requests.RequestException) as exc:
             logging.error("Camera: cannot list the card: %s", exc)
             return ActionResult(outcome=Outcome.NOT_SENT,
-                                message="Impossible de lire la carte")
+                                message="Impossible de lire la carte",
+                                data={"reason": REASON_OFFLINE})
         copy_dir = Path(self._copy_dir)
         try:
             copy_new_files(source, files, copy_dir)
         except OSError as exc:
             logging.error("Camera: copy folder %s unavailable: %s", copy_dir, exc)
             return ActionResult(outcome=Outcome.NOT_SENT,
-                                message=f"Dossier de copie inaccessible : {copy_dir}")
+                                message=f"Dossier de copie inaccessible : {copy_dir}",
+                                data={"reason": REASON_COPY_FOLDER})
         safe = [f for f in files if is_copied(f, copy_dir)]
         kept = [f.name for f in files if f not in safe]
         with self._state.lock:

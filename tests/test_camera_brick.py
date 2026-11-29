@@ -215,6 +215,15 @@ def test_clear_refuses_when_unreachable(monkeypatch):
     monkeypatch.setattr(brick._source, "is_reachable", lambda: False)
     result = brick.do(ActionRequest(action="device.clear"))
     assert result.outcome is Outcome.NOT_SENT and result.can_retry
+    assert result.data == {"reason": "offline"}
+
+
+def test_clear_with_copy_folder_unavailable_deletes_nothing(camera, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file")
+    camera.configure({**camera.settings(), "copy_folder": str(blocker / "copies")})
+    result = camera.do(ActionRequest(action="device.clear"))
+    assert result.outcome is Outcome.NOT_SENT and result.data == {"reason": "copy_folder"}
 
 
 def test_refresh_action_asks_for_a_rescan(camera):
