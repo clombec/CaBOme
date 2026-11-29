@@ -10,7 +10,7 @@ except /health needs the access token ("Authorization: Bearer <token>").
     GET  /config                           settings in use
     POST /config                           apply settings  {key: value, ...}
     GET  /data/{kind}?filter=value         records of one type
-    GET  /data/{kind}/{id}/content         a record's file (?thumbnail=true)
+    GET  /data/{kind}/{id}/content         a record's file (?thumbnail=true, ?local_only=true)
     POST /actions                          do an action (ActionRequest)
 
 Errors shown to the user come back as {"detail": "<message in French>"}.
@@ -82,8 +82,9 @@ def create_app(hub: Hub, token: str) -> FastAPI:
         return [r.model_dump(mode="json") for r in records]
 
     @app.get("/data/{kind}/{record_id}/content", dependencies=guarded)
-    def content(kind: str, record_id: str, thumbnail: bool = False) -> Response:
-        found = hub.content(kind, record_id, thumbnail)
+    def content(kind: str, record_id: str, thumbnail: bool = False,
+                local_only: bool = False) -> Response:
+        found = hub.content(kind, record_id, thumbnail, local_only)
         if found is None:
             raise HTTPException(status_code=404, detail="Fichier introuvable")
         data, media_type = found

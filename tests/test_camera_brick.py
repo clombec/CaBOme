@@ -284,3 +284,22 @@ def test_copy_folder_is_not_created_at_start(tmp_path):
     folder = tmp_path / "later"
     CameraBrick().configure({"copy_folder": str(folder)})
     assert not folder.exists()
+
+
+
+def test_local_only_content_waits_for_the_copy(camera, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file: copies into it fail")
+    camera.configure({**camera.settings(), "copy_folder": str(blocker / "copies")})
+    refresh(camera)
+    photo = camera.read("media_file", {})[0]
+    assert photo.copied is False
+    assert camera.content("media_file", photo.id, thumbnail=False, local_only=True) is None
+    assert camera.content("media_file", photo.id, thumbnail=False) is not None
+
+
+def test_local_only_content_reads_the_copy(camera):
+    refresh(camera)
+    photo = next(p for p in camera.read("media_file", {}) if p.name == "PICT0001.JPG")
+    data, _ = camera.content("media_file", photo.id, thumbnail=False, local_only=True)
+    assert data == b"first photo"

@@ -483,7 +483,8 @@ class CameraBrick(Brick):
         with self._state.lock:
             return self._known.get(record_id)
 
-    def content(self, kind: str, record_id: str, thumbnail: bool) -> tuple[bytes, str] | None:
+    def content(self, kind: str, record_id: str, thumbnail: bool,
+                local_only: bool = False) -> tuple[bytes, str] | None:
         """Return a photo's bytes, or its thumbnail.
 
         The full photo is read from its copy when copied (faster than over
@@ -493,6 +494,7 @@ class CameraBrick(Brick):
             kind: Must be "media_file".
             record_id: The photo's id, as listed.
             thumbnail: Whether the thumbnail is wanted.
+            local_only: Only from its copy: None while it is not copied yet.
 
         Returns:
             (bytes, media type), or None if the photo is unknown, has no
@@ -504,6 +506,10 @@ class CameraBrick(Brick):
         if thumbnail:
             data = self._thumbnail(record_id, card_file)
             return (data, _media_type(card_file.name)) if data is not None else None
+        if local_only:
+            copy_dir = Path(self._copy_dir)
+            if not (copy_dir.is_absolute() and is_copied(card_file, copy_dir)):
+                return None
         try:
             return self._read_photo(card_file), _media_type(card_file.name)
         except (OSError, requests.RequestException) as exc:

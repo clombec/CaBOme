@@ -182,16 +182,18 @@ class Hub:
                                 message=f"Action non prise en charge : {request.action}")
         return brick.do(request)
 
-    def content(self, kind: str, record_id: str, thumbnail: bool) -> tuple[bytes, str] | None:
+    def content(self, kind: str, record_id: str, thumbnail: bool,
+                local_only: bool = False) -> tuple[bytes, str] | None:
         """Return a record's file bytes (or thumbnail), by the brick providing its type.
 
         Args:
             kind: A DUL type name.
             record_id: The record's id.
             thumbnail: Whether the thumbnail is wanted.
+            local_only: Only from a copy on this machine.
 
         Returns:
             (bytes, media type), or None.
         """
         brick = self._brick_for_kind(kind)
-        return None if brick is None else brick.content(kind, record_id, thumbnail)
+        return None if brick is None else brick.content(kind, record_id, thumbnail, local_only)

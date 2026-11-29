@@ -162,3 +162,11 @@ def test_actions_route(client, camera):
     assert response.json()["outcome"] == "done"
     response = client.post("/actions", headers=AUTH, json={"action": "media_file.read"})
     assert response.status_code == 400
+
+
+def test_content_route_local_only(client, camera):
+    refresh(camera)
+    photo = client.get("/data/media_file", headers=AUTH).json()[0]
+    response = client.get(f"/data/media_file/{photo['id']}/content?local_only=true",
+                          headers=AUTH)
+    assert response.status_code == 200

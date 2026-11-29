@@ -101,13 +101,16 @@ class Brick(ABC):
             What happened.
         """
 
-    def content(self, kind: str, record_id: str, thumbnail: bool) -> tuple[bytes, str] | None:
+    def content(self, kind: str, record_id: str, thumbnail: bool,
+                local_only: bool = False) -> tuple[bytes, str] | None:
         """Return the bytes of a record holding a file (a photo…).
 
         Args:
             kind: The record's type.
             record_id: Its id.
             thumbnail: Whether a thumbnail is wanted instead of the file.
+            local_only: Only from a copy already on this machine, never from
+                the device itself (e.g. never over the camera's Wi-Fi).
 
         Returns:
             (bytes, media type), or None if there is none.
