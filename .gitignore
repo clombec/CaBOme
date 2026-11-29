@@ -18,9 +18,6 @@ dist/
 .DS_Store
 Thumbs.db
 
-# ClabPilot tracking file (local only)
-clabpilot.md
-
 # Runtime data when CABOME_HOME points inside the repo
 data/
 logs/
