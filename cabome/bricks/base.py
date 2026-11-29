@@ -47,12 +47,15 @@ class Brick(ABC):
         """Return the settings CaBO must show for it."""
 
     @abstractmethod
-    def configure(self, values: dict[str, Any]) -> dict[str, Any]:
+    def configure(self, values: dict[str, Any], from_user: bool = False) -> dict[str, Any]:
         """Check and apply settings.
 
         Args:
             values: The settings, keyed as in config_schema(). Missing keys
                 take their default.
+            from_user: True when a person sets them from CaBO (then folders
+                may be created, and any problem is reported at once); False
+                when saved settings are applied at start.
 
         Returns:
             The settings as applied (normalised), to be saved.

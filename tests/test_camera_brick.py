@@ -265,3 +265,22 @@ def test_a_new_source_is_looked_at_right_away(tmp_path, monkeypatch):
         assert [p.name for p in brick.read("media_file", {})] == ["PICT0001.JPG"]
     finally:
         brick.stop()
+
+
+def test_copy_folder_is_created_when_set_by_a_person(tmp_path):
+    folder = tmp_path / "new" / "copies"
+    CameraBrick().configure({"copy_folder": str(folder)}, from_user=True)
+    assert folder.is_dir()
+
+
+def test_copy_folder_that_cannot_be_created_is_refused(tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file")
+    with pytest.raises(ConfigError, match="Impossible de créer"):
+        CameraBrick().configure({"copy_folder": str(blocker / "copies")}, from_user=True)
+
+
+def test_copy_folder_is_not_created_at_start(tmp_path):
+    folder = tmp_path / "later"
+    CameraBrick().configure({"copy_folder": str(folder)})
+    assert not folder.exists()

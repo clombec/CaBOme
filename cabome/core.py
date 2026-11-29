@@ -144,7 +144,7 @@ class Hub:
             own = {k: v for k, v in values.items() if owners[k] is brick}
             if not own:
                 continue
-            applied = brick.configure({**brick.settings(), **own})
+            applied = brick.configure({**brick.settings(), **own}, from_user=True)
             settings_store.save_brick(brick.brick_id, applied, self._settings_path)
         return self.settings()
 

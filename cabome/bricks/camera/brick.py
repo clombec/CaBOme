@@ -216,12 +216,14 @@ class CameraBrick(Brick):
 
     # ── Settings ────────────────────────────────────────────────────────────
 
-    def configure(self, values: dict[str, Any]) -> dict[str, Any]:
+    def configure(self, values: dict[str, Any], from_user: bool = False) -> dict[str, Any]:
         """Check and apply settings; switching the source lists it again.
 
         Args:
             values: photo_source, photo_address, photo_folder, copy_folder;
                 missing ones take their default.
+            from_user: When True, the copy folder is created if missing (as
+                CaBO did), and refused if it cannot be.
 
         Returns:
             The settings as applied.
@@ -250,6 +252,13 @@ class CameraBrick(Brick):
             raise ConfigError(f"Source des photos inconnue : {source_kind}")
         if not is_absolute(copy_dir):
             raise ConfigError("Le dossier de copie doit être un chemin complet (ex. N:\\Photos).")
+        if from_user:
+            try:
+                Path(copy_dir).mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                logging.error("Camera: cannot create copy folder %s: %s", copy_dir, exc)
+                raise ConfigError(
+                    f"Impossible de créer ou d'utiliser ce dossier : {copy_dir}") from exc
         applied = {"photo_source": source_kind, "photo_address": address_text,
                    "photo_folder": folder, "copy_folder": copy_dir}
         self._copy_dir = copy_dir
