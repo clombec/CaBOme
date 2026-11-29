@@ -25,3 +25,6 @@ clabpilot.md
 data/
 logs/
 *.log
+
+# Local, private instructions for Claude (allowed to read, see CLAUDE.md)
+CLAUDE.local.md

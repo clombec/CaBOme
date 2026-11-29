@@ -1,13 +1,12 @@
 # CLAUDE.md — Coding Rules & Conventions
 
 This file is read automatically by Claude Code at the start of every session.
-It defines the coding standards for all projects in this workspace.
+It defines the coding standards of this repository.
 
-**Task tracking: `clabpilot.md`** at the root of each repository (CaBO, CaBOCI,
-OrthoAParse; local, gitignored). Valid **only if the file exists**; if it does, read it at
-session start and follow its instructions: keep the shared part (between the `clabpilot`
-tags, read on its own by the user's ClabPilot assistant) up to date during the work. Work
-that touches several repositories updates each repository's own file. If the file does not
+**Local instructions: `CLAUDE.local.md`** at the root of the repository. It holds what
+depends on the local setup and is private (workspace, sibling projects, task tracking,
+external services, git workflow). It is gitignored but may always be read. If it exists,
+read it at session start and follow it; its instructions add to this file. If it does not
 exist, ignore this paragraph.
 
 ---
@@ -53,19 +52,17 @@ Grouped in this order, each group separated by a blank line:
 
 ```python
 # 1. Standard library
-import os
 import json
-from datetime import datetime
+import logging
 from pathlib import Path
 
 # 2. Third-party
-import yaml
-from django.shortcuts import render
-from django.http import JsonResponse
+import requests
+from pydantic import BaseModel
 
 # 3. Local / project
-from .models import ProsthesisRecord
-from .services import get_sorted_records
+from .models import Record
+from .services import load_records
 ```
 
 Rules:
@@ -114,44 +111,41 @@ def parse_date(value: str | None) -> date | None:
 ### Function — with exceptions
 
 ```python
-def save_colors(colors: dict) -> None:
-    """Write the colors dictionary to the YAML configuration file.
+def save_settings(settings: dict) -> None:
+    """Write the settings to their JSON file.
 
     Args:
-        colors: Mapping of procedure name to hex color string.
+        settings: Mapping of setting name to value.
 
     Raises:
-        OSError: If the config file cannot be written.
+        OSError: If the file cannot be written.
     """
 ```
 
 ### Function — with example
 
 ```python
-def get_sorted_records(sort_by: str = "patient", direction: str = "asc"):
-    """Return all ProsthesisRecord objects sorted by the given field.
+def sort_records(records: list[dict], key: str = "date") -> list[dict]:
+    """Return the records sorted by one of their fields.
 
     Args:
-        sort_by: Field name to sort on. Must be in SORTABLE_FIELDS.
-            Defaults to 'patient'.
-        direction: Sort direction, either 'asc' or 'desc'.
-            Defaults to 'asc'.
+        records: The records to sort.
+        key: Field to sort on. Defaults to 'date'.
 
     Returns:
-        A Django QuerySet ordered by the specified field.
+        A new, sorted list.
 
     Example:
-        >>> records = get_sorted_records("send_date", "desc")
+        >>> sort_records([{"date": 2}, {"date": 1}])
+        [{'date': 1}, {'date': 2}]
     """
 ```
 
 ### Class
 
 ```python
-class DataSyncService:
-    """Service for syncing records from the external data project.
-
-    Handles upsert logic and date parsing for all ProsthesisRecord fields.
+class SyncService:
+    """Service syncing records from an external source.
 
     Attributes:
         source_func: Callable that returns a list of record dicts.
@@ -160,16 +154,17 @@ class DataSyncService:
 
 ### Module
 
-Every Python file starts with a module-level docstring, **in English** (the
-language policy in §1 applies to the module docstring exactly as it does to
-function and class docstrings — it is not an exception):
+Every Python file starts with its license line, then a module-level docstring, **in
+English** (the language policy in §1 applies to the module docstring exactly as it does
+to function and class docstrings — it is not an exception):
 
 ```python
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 services.py
 
-Business logic for ProsthesisRecord management.
-Includes color configuration, record queries, and external data sync.
+Business logic of the records.
+Includes record queries and external data sync.
 """
 ```
 
@@ -187,7 +182,6 @@ Reference: https://peps.python.org/pep-0484/
 # ✅ Modern style
 def sync_records(records: list[dict]) -> dict:
 def parse_date(value: str | None) -> date | None:
-def load_colors() -> dict[str, str]:
 
 # ❌ Old style (avoid)
 from typing import Optional, List, Dict
@@ -205,14 +199,14 @@ def parse_date(value: Optional[str]) -> Optional[date]:
 ```python
 # ✅
 try:
-    data = json.loads(request.body)
+    data = json.loads(body)
 except json.JSONDecodeError as exc:
     logging.error("Invalid JSON payload: %s", exc)
-    return JsonResponse({"error": "Invalid JSON"}, status=400)
+    return None
 
 # ❌
 try:
-    data = json.loads(request.body)
+    data = json.loads(body)
 except:
     pass
 ```
@@ -226,78 +220,63 @@ Use the standard `logging` module. Never use `print()` in production code.
 ```python
 import logging
 
-# Module-level — no logger creation needed if setup_logger() was called at startup
 logging.info("Sync started")
-logging.debug("Processing record: %s", patient_name)
+logging.debug("Processing record: %s", record_id)
 logging.warning("Missing field: %s", field_name)
 logging.error("Sync failed: %s", exc)
 logging.exception("Unexpected error")  # includes full traceback
 ```
 
-Log message format (set by `setup_logger`):
+Log message format:
 ```
 2026-04-07 10:23:01 | INFO     | Sync started
-2026-04-07 10:23:01 | DEBUG    | Processing record: Dupont Jean
 ```
+
+Never log personal data (names, phone numbers, free text about a person): log ids instead.
 
 ---
 
-## 7. Django-specific Rules
-
-- **Views** — one function per view, decorated explicitly (`@require_POST`, `@ensure_csrf_cookie`)
-- **Services** — all business logic lives in `services.py`, never in views or models
-- **Templates** — logic-free; all computation done in the view before passing context
-- **URLs** — always name every route (`name='...'`)
-- **Settings** — never hardcode secrets; use `os.environ.get()`
-
-```python
-# settings.py
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "change-me-in-production")
-DEBUG = os.environ.get("DEBUG", "True") == "True"
-```
-
----
-
-## 8. File & Project Structure
+## 7. File & Project Structure
 
 ```
 project/
 ├── CLAUDE.md               ← this file
-├── .env.example            ← versioned template, never .env itself
-├── .gitignore
-├── requirements.txt
+├── CLAUDE.local.md         ← local, private instructions (gitignored)
+├── LICENSE
 ├── README.md
-├── manage.py
-├── app/
-│   ├── templatetags/
-│   │   ├── __init__.py
-│   │   └── app_extras.py
-│   ├── templates/app/
-│   │   └── index.html
+├── pyproject.toml
+├── .gitignore
+├── package_name/
 │   ├── __init__.py
-│   ├── apps.py
-│   ├── models.py
-│   ├── services.py         ← business logic only
-│   ├── views.py            ← HTTP layer only
-│   └── urls.py
+│   └── ...
+└── tests/
 ```
+
+- Every source file carries the license line `# SPDX-License-Identifier: AGPL-3.0-or-later`
+- Tests use pytest and never need the network nor a real external service
 
 ---
 
-## 9. Constants
+## 8. Constants
 
 Module-level constants go at the top of the file, after imports:
 
 ```python
 SORTABLE_FIELDS = {
-    "patient",
-    "procedure",
-    "send_date",
+    "name",
+    "date",
 }
 
 DEFAULT_COLOR = "#ffffff"
-CONFIG_PATH = Path(__file__).parent / "configuration.yaml"
+DATA_PATH = Path(__file__).parent / "data.json"
 ```
+
+---
+
+## 9. Secrets and Settings
+
+- Never hardcode secrets: read them from environment variables or the OS keyring
+- Propose a versioned `.env.example` when secrets are involved, never `.env` itself
 
 ---
 
@@ -307,21 +286,22 @@ CONFIG_PATH = Path(__file__).parent / "configuration.yaml"
 
 **Claude must never read, display, or process any file listed in `.gitignore`.**
 
-This rule exists to prevent accidental exposure of secrets, credentials, local
-configuration, and any other sensitive data that is intentionally excluded from
-version control.
+This rule prevents accidental exposure of secrets, credentials, local configuration and
+any other sensitive data intentionally excluded from version control.
 
 ### Allowed exceptions
 
-The following gitignored paths may be read without explicit permission, as they
-contain no sensitive data:
+The following gitignored paths may be read without explicit permission, as they contain
+no sensitive data:
 
 ```
+CLAUDE.local.md # local instructions for Claude
 .venv/          # virtual environment — may be inspected for installed packages
 __pycache__/    # compiled bytecode — may be inspected for debugging
 *.pyc           # compiled Python files
-clabpilot.md    # ClabPilot task tracking — no secrets, no patient data
 ```
+
+`CLAUDE.local.md` may list more allowed exceptions.
 
 ### All other gitignored files require explicit permission
 
@@ -332,8 +312,6 @@ This includes but is not limited to:
 *.sqlite3       # ⛔ local database — NEVER read
 logs/           # ⛔ may contain sensitive runtime data — NEVER read
 *.log           # ⛔ same as above
-local_settings.py  # ⛔ local overrides — NEVER read
-configuration.yaml # ⛔ may contain user data — NEVER read
 ```
 
 ### Procedure when a gitignored file is needed
@@ -344,64 +322,24 @@ If Claude needs the content of a restricted file to complete a task, it must:
 2. **Explain why** the content is needed
 3. **Wait** for the user to paste the relevant content directly in the prompt
 
-```
-# ✅ Correct behavior
-"I need the content of your .env file to check the database configuration.
-Please paste the relevant lines directly in the chat
-(you can redact sensitive values if needed)."
-
-# ❌ Forbidden
-open(".env").read()
-Path(".env").read_text()
-```
-
 ### How Claude identifies gitignored files
 
-At the start of each session, Claude reads `.gitignore` to build the list of
-restricted paths. If `.gitignore` does not exist, Claude applies the default
-restrictions listed above.
-
-### No direct calls to OrthoAdvance
-
-**Claude must never call OrthoAdvance (test-app or production) itself.** Its
-responses can contain patient names and other personal data, which must not
-enter the conversation.
-
-Forbidden, even read-only and even to print only counts:
-
-```
-OrthoASession() / orthoaget in a script, a one-liner or `manage.py shell`
-curl or any other HTTP request to an OrthoAdvance URL
-running a nightly job by hand (e.g. run_auto_tasks())
-tests marked `real` (OrthoAParse tests/test_connexion.py)
-visiting the OrthoAdvance website: WebFetch, web-fetch agent, WebSearch on its pages,
-  Claude in Chrome, the built-in browser, computer use, or any other browsing tool
-```
-
-This also covers public pages (login page, documentation): Claude never browses
-any orthoadvance.com page, whatever the reason.
-
-OrthoAParse's `pytest.ini` deselects the `real` tests by default
-(`-m "not real"`): only the CaBOCI app runs them (its daily run of
-OrthoAParse dev selects them explicitly), never Claude.
-
-When real OrthoAdvance data is needed (field names, labels, a JSON shape…),
-Claude asks the user to run the request and paste a redacted extract, or works
-from the test fixtures.
+At the start of each session, Claude reads `.gitignore` to build the list of restricted
+paths. If `.gitignore` does not exist, Claude applies the default restrictions above.
 
 ---
 
 ## 11. What Claude Should Always Do
 
+- Read `CLAUDE.local.md` at session start when it exists, and follow it
 - Write all code, variables, comments in **English**
 - Apply PEP 8 formatting without being asked
+- Start every source file with the SPDX license line
 - Add Google-style docstrings to every public function
 - Add type hints to every public function signature
-- Use `logging` instead of `print`
+- Use `logging` instead of `print`, and never log personal data
 - Use `Path(__file__)` for file paths, never relative strings
 - Group and order imports correctly
-- Propose `.env.example` when secrets are involved
-- **Never read any file listed in `.gitignore`** — ask the user to paste content instead
-- **Never call OrthoAdvance directly** (scripts, curl, `real` tests) — ask the user for a redacted extract
-- **Never visit the OrthoAdvance website** (web fetch, browser, computer use) — not even public pages
+- **Never read any file listed in `.gitignore`** (except the allowed ones) — ask the user
+  to paste content instead
 - Read `.gitignore` at session start to identify restricted files
