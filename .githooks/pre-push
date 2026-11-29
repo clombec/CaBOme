@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Blocks any push whose target ref is refs/heads/prod, unless explicitly
+# confirmed via ALLOW_PROD_PUSH=1. Prevents accidental `git push` (or
+# `git push origin dev:prod`) from landing on prod.
+#
+# Versioned hook (see core.hooksPath in README.md) — shared across clones,
+# but each clone must run `git config core.hooksPath .githooks` once to
+# activate it (core.hooksPath itself is a local git config, not versioned).
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "refs/heads/prod" ]; then
+        if [ "$ALLOW_PROD_PUSH" != "1" ]; then
+            echo "" >&2
+            echo "Push vers 'prod' bloqué (probablement accidentel)." >&2
+            echo "Pour un push volontaire :  ALLOW_PROD_PUSH=1 git push origin prod" >&2
+            echo "" >&2
+            exit 1
+        fi
+    fi
+done
+
+exit 0

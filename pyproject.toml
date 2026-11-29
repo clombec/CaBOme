@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cabome"
+# Bumped on every promotion to prod (tagged vX.Y.Z).
+version = "0.1.0"
+description = "CaBOme: CaBO's local connector (camera, folders, local devices), speaking DUL"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    # DUL; installed from its git tag by requirements.txt
+    "cabolang>=0.1",
+    "fastapi>=0.110",
+    "uvicorn>=0.30",
+    "requests>=2.32.4",  # CVE-2024-35195, CVE-2024-47081
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+cabome = "cabome.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["cabome*"]

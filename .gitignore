@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+
+# Tests
+.pytest_cache/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ClabPilot tracking file (local only)
+clabpilot.md
+
+# Runtime data when CABOME_HOME points inside the repo
+data/
+logs/
+*.log

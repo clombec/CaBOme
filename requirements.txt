@@ -1,0 +1,3 @@
+# DUL, from GitHub until it is published (switch to a vX.Y.Z tag once prod is tagged)
+cabolang @ git+https://github.com/clombec/CaBOlang.git@dev
+-e .
