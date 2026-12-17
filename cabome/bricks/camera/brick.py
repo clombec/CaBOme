@@ -7,9 +7,18 @@ place), copies every new photo into the copy folder, and offers the photos
 to CaBO as DUL records (`device`, `media_file`) with their actions (delete,
 empty the card, read again).
 
-A background watcher checks the source every few seconds. While it is
-reachable, the watcher keeps the list of its photos up to date and copies
-the new ones. Reads answer from that snapshot, without touching the card.
+A background watcher checks the source. While it is reachable, the watcher
+keeps the list of its photos up to date and copies the new ones. Reads
+answer from that snapshot, without touching the card.
+
+Each check wakes the camera's Wi-Fi card: to save the camera's battery, the
+watcher checks every POLL_INTERVAL (5 s), every PAGE_POLL_INTERVAL (2.5 s)
+while a Photos page of CaBO is open, and every CAPTURE_POLL_INTERVAL
+(0.2 s) only while a gallery is being taken (CaBO tells it: the
+device.watch action). The full list of photos is read when the card is
+detected, then only when the card says its content changed (or after a
+deletion, or a change of source); while a gallery is being taken it is also
+read every FULL_RESCAN_INTERVAL even without that flag.
 
 Moved from CaBO's camera_services, behaviour unchanged; what was CaBO's page
 state (a version number bumped at each change, the copy status) is given in
@@ -66,9 +75,20 @@ SOURCE_FOLDER = "folder"
 DEFAULT_ADDRESS = "192.168.240.50"
 DEFAULT_COPY_DIR = r"N:\Photos"
 
-POLL_INTERVAL = 0.2  # seconds between two "has the card changed?" checks
-FULL_RESCAN_INTERVAL = 5.0  # seconds, forced full listing even without change flag
+# Seconds between two "has the card changed?" checks: each one wakes the card's
+# Wi-Fi, so the camera's battery decides how often (see the module docstring).
+POLL_INTERVAL = 5.0  # by default
+PAGE_POLL_INTERVAL = 2.5  # while a Photos page is open
+CAPTURE_POLL_INTERVAL = 0.2  # only while a gallery is being taken
+# Seconds, forced full listing even without the change flag: only while a gallery
+# is being taken (a source folder, which has no flag and no battery: always).
+FULL_RESCAN_INTERVAL = 5.0
 OFFLINE_RETRY_INTERVAL = 5.0  # seconds between two checks while the card is off
+# Activities CaBO reports (device.watch), and how long one lasts without news:
+# CaBO reports it while its page asks for the camera's state.
+ACTIVITY_PAGE = "page"
+ACTIVITY_CAPTURE = "capture"
+ACTIVITY_TIMEOUT = 10.0
 # Seconds before retrying after an unexpected error in the watcher.
 UNEXPECTED_ERROR_RETRY_SECONDS = 60
 THUMBNAIL_CACHE_SIZE = 2000
@@ -168,9 +188,12 @@ class CameraBrick(Brick):
         self._known: dict[str, CardFile] = {}
         self._thumbnails: dict[str, bytes | None] = {}
         self._stop: threading.Event | None = None
-        # Cuts the watcher's wait short: a new source or a rescan is looked at
-        # right away, even while the card is offline.
+        # Cuts the watcher's wait short: a new source, a rescan or a faster
+        # activity is looked at right away, even while the card is offline.
         self._wake = threading.Event()
+        # Activity -> time.monotonic() it was last reported (note_activity).
+        self._activity: dict[str, float] = {}
+        self._activity_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self.configure({})
 
@@ -195,6 +218,15 @@ class CameraBrick(Brick):
                                            required=True)]),
             ActionSpec(name="device.clear", label="Vider la carte (photos déjà copiées)"),
             ActionSpec(name="device.refresh", label="Relire la carte", idempotent=True),
+            ActionSpec(name="device.watch",
+                       label="Suivre l'appareil de plus près (page ouverte, prise de vues)",
+                       params=[ConfigField(
+                           key="activity", label="Activité", type=ConfigFieldType.CHOICE,
+                           default=ACTIVITY_PAGE,
+                           choices=[Choice(value=ACTIVITY_PAGE, label="Page Photos ouverte"),
+                                    Choice(value=ACTIVITY_CAPTURE,
+                                           label="Galerie en cours de prise")])],
+                       idempotent=True),
         ]
 
     def config_schema(self) -> list[ConfigField]:
@@ -286,6 +318,38 @@ class CameraBrick(Brick):
         self._state.rescan.set()
         self._wake.set()
 
+    # ── Check rhythm (camera battery) ───────────────────────────────────────
+
+    def note_activity(self, activity: str) -> None:
+        """Record that a page is open (ACTIVITY_PAGE) or a gallery being taken (ACTIVITY_CAPTURE).
+
+        The watcher checks the source faster for ACTIVITY_TIMEOUT seconds; when
+        the activity makes it check faster than now, it does at once.
+
+        Args:
+            activity: ACTIVITY_PAGE or ACTIVITY_CAPTURE; anything else counts as a page.
+        """
+        activity = ACTIVITY_CAPTURE if activity == ACTIVITY_CAPTURE else ACTIVITY_PAGE
+        before = self.poll_interval()
+        with self._activity_lock:
+            self._activity[activity] = time.monotonic()
+        if self.poll_interval() < before:
+            self._wake.set()
+
+    def _is_active(self, activity: str) -> bool:
+        """Whether `activity` was reported less than ACTIVITY_TIMEOUT seconds ago."""
+        with self._activity_lock:
+            seen = self._activity.get(activity)
+        return seen is not None and time.monotonic() - seen < ACTIVITY_TIMEOUT
+
+    def poll_interval(self) -> float:
+        """Seconds until the next check of the source, from CaBO's activity."""
+        if self._is_active(ACTIVITY_CAPTURE):
+            return CAPTURE_POLL_INTERVAL
+        if self._is_active(ACTIVITY_PAGE):
+            return PAGE_POLL_INTERVAL
+        return POLL_INTERVAL
+
     # ── Watcher ─────────────────────────────────────────────────────────────
 
     def start(self) -> None:
@@ -339,12 +403,15 @@ class CameraBrick(Brick):
                     logging.info("Camera card went offline")
                 self._state.update(online=False, files=[])
                 self._state.last_check = datetime.now()
-            return last_scan, OFFLINE_RETRY_INTERVAL
+            # The camera is off: no battery to save, but no need to check faster than now.
+            return last_scan, min(OFFLINE_RETRY_INTERVAL, self.poll_interval())
         with self._state.lock:
             was_online = self._state.online
         now = time.monotonic()
-        if (not was_online or self._state.rescan.is_set()
-                or now - last_scan >= FULL_RESCAN_INTERVAL or source.has_changed()):
+        forced = ((source.is_folder or self._is_active(ACTIVITY_CAPTURE))
+                  and now - last_scan >= FULL_RESCAN_INTERVAL)
+        if (not was_online or self._state.rescan.is_set() or forced
+                or source.has_changed()):
             if not was_online:
                 logging.info("Camera card is online")
             self._state.rescan.clear()
@@ -353,7 +420,7 @@ class CameraBrick(Brick):
                 self._refresh_and_copy(source, stop_event)
             except (OSError, requests.RequestException) as exc:
                 self._on_listing_failure(source, exc, stop_event)
-        return last_scan, POLL_INTERVAL
+        return last_scan, self.poll_interval()
 
     def _refresh_and_copy(self, source: PhotoSource, stop_event: threading.Event) -> None:
         """List the source, store the list, then copy the new photos."""
@@ -550,8 +617,9 @@ class CameraBrick(Brick):
         """Do one of its actions.
 
         Args:
-            request: media_file.delete (params: ids), device.clear or
-                device.refresh. media_file.read goes through content().
+            request: media_file.delete (params: ids), device.clear,
+                device.refresh or device.watch (params: activity).
+                media_file.read goes through content().
 
         Returns:
             What happened.
@@ -562,6 +630,9 @@ class CameraBrick(Brick):
             return self._clear()
         if request.action == "device.refresh":
             self.request_rescan()
+            return ActionResult(outcome=Outcome.DONE)
+        if request.action == "device.watch":
+            self.note_activity(str(request.params.get("activity") or ""))
             return ActionResult(outcome=Outcome.DONE)
         return ActionResult(outcome=Outcome.NOT_SENT,
                             message=f"Action non prise en charge : {request.action}")

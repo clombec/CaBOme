@@ -6,6 +6,7 @@ Tests of the camera brick: settings, watcher, DUL records, contents and
 actions.
 """
 import threading
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -115,6 +116,126 @@ def test_watch_step_marks_an_unreachable_card_offline(monkeypatch):
     brick._watch_step(threading.Event(), 0.0)
     assert brick.read("device", {})[0].status.value == "offline"
     assert brick.health().message == "Appareil photo hors ligne"
+
+
+# ── Check rhythm (camera battery) ───────────────────────────────────────────
+
+@pytest.fixture
+def clock(monkeypatch) -> dict:
+    """A clock the test moves, in place of the brick's time.monotonic."""
+    now = {"now": 1000.0}
+    monkeypatch.setattr(brick_module, "time", SimpleNamespace(monotonic=lambda: now["now"]))
+    return now
+
+
+def test_poll_interval_follows_cabo_activity(clock):
+    brick = CameraBrick()
+    assert brick.poll_interval() == brick_module.POLL_INTERVAL == 5.0
+    brick.note_activity("page")
+    assert brick.poll_interval() == brick_module.PAGE_POLL_INTERVAL == 2.5
+    brick.note_activity("capture")
+    assert brick.poll_interval() == brick_module.CAPTURE_POLL_INTERVAL == 0.2
+    clock["now"] += brick_module.ACTIVITY_TIMEOUT - 1
+    brick.note_activity("page")  # the capture is not reported any more
+    clock["now"] += 2
+    assert brick.poll_interval() == brick_module.PAGE_POLL_INTERVAL
+    clock["now"] += brick_module.ACTIVITY_TIMEOUT
+    assert brick.poll_interval() == brick_module.POLL_INTERVAL
+
+
+def test_unknown_activity_counts_as_a_page(clock):
+    brick = CameraBrick()
+    brick.note_activity("")
+    assert brick.poll_interval() == brick_module.PAGE_POLL_INTERVAL
+
+
+def test_a_faster_activity_wakes_the_watcher(clock):
+    brick = CameraBrick()
+    brick._wake.clear()
+    brick.note_activity("page")
+    assert brick._wake.is_set()
+    brick._wake.clear()
+    brick.note_activity("page")  # same rhythm: no need to wake it
+    assert not brick._wake.is_set()
+    brick.note_activity("capture")
+    assert brick._wake.is_set()
+
+
+class TestWatchStep:
+    """Full listings of the card: at the detection, on its change flag, and while capturing."""
+
+    @pytest.fixture
+    def step(self, clock, monkeypatch) -> dict:
+        brick = CameraBrick()  # the card, not a folder
+        calls = {"brick": brick, "clock": clock, "listed": 0, "asked": 0, "changed": False}
+        monkeypatch.setattr(brick._source, "is_reachable", lambda: True)
+
+        def _changed():
+            calls["asked"] += 1
+            return calls["changed"]
+
+        def _listed(source, stop_event):
+            calls["listed"] += 1
+            with brick._state.lock:
+                brick._state.update(online=True)
+
+        monkeypatch.setattr(brick._source, "has_changed", _changed)
+        monkeypatch.setattr(brick, "_refresh_and_copy", _listed)
+        brick._state.rescan.clear()
+        return calls
+
+    @staticmethod
+    def _run(step, last_scan=0.0):
+        return step["brick"]._watch_step(threading.Event(), last_scan)
+
+    def test_listed_at_the_detection_only(self, step):
+        last_scan, delay = self._run(step)
+        assert step["listed"] == 1 and delay == brick_module.POLL_INTERVAL
+        step["clock"]["now"] += 3600  # long after: still no full listing
+        self._run(step, last_scan)
+        assert step["listed"] == 1 and step["asked"] == 1
+
+    def test_listed_when_the_card_changed(self, step):
+        last_scan, _ = self._run(step)
+        step["changed"] = True
+        self._run(step, last_scan)
+        assert step["listed"] == 2
+
+    def test_listed_every_five_seconds_while_capturing(self, step):
+        last_scan, _ = self._run(step)
+        step["brick"].note_activity("capture")
+        step["clock"]["now"] += 1
+        last_scan, delay = self._run(step, last_scan)
+        assert step["listed"] == 1 and delay == brick_module.CAPTURE_POLL_INTERVAL
+        step["clock"]["now"] += brick_module.FULL_RESCAN_INTERVAL
+        step["brick"].note_activity("capture")
+        self._run(step, last_scan)
+        assert step["listed"] == 2
+
+    def test_page_open_checks_more_often_without_listing(self, step):
+        last_scan, _ = self._run(step)
+        step["clock"]["now"] += 60
+        step["brick"].note_activity("page")
+        _, delay = self._run(step, last_scan)
+        assert step["listed"] == 1 and delay == brick_module.PAGE_POLL_INTERVAL
+
+    def test_offline_retry_follows_the_activity(self, step, monkeypatch):
+        monkeypatch.setattr(brick_module, "OFFLINE_RETRY_INTERVAL", 5.0)
+        monkeypatch.setattr(step["brick"]._source, "is_reachable", lambda: False)
+        assert self._run(step)[1] == brick_module.OFFLINE_RETRY_INTERVAL
+        step["brick"].note_activity("capture")
+        assert self._run(step)[1] == brick_module.CAPTURE_POLL_INTERVAL
+
+
+def test_a_folder_is_listed_every_five_seconds(camera, clock, monkeypatch):
+    listed = []
+    monkeypatch.setattr(camera, "_refresh_and_copy",
+                        lambda source, stop: listed.append(1) or camera._state.update(online=True))
+    camera._state.rescan.clear()
+    last_scan, _ = camera._watch_step(threading.Event(), 0.0)
+    clock["now"] += brick_module.FULL_RESCAN_INTERVAL
+    camera._watch_step(threading.Event(), last_scan)
+    assert len(listed) == 2
 
 
 def test_started_watcher_finds_the_photos(camera):
@@ -230,6 +351,17 @@ def test_refresh_action_asks_for_a_rescan(camera):
     camera._state.rescan.clear()
     assert camera.do(ActionRequest(action="device.refresh")).ok
     assert camera._state.rescan.is_set()
+
+
+def test_watch_action_speeds_up_the_checks(camera):
+    assert camera.do(ActionRequest(action="device.watch",
+                                   params={"activity": "capture"})).ok
+    assert camera.poll_interval() == brick_module.CAPTURE_POLL_INTERVAL
+
+
+def test_watch_action_is_in_the_manifest(camera):
+    [watch] = [a for a in camera.actions() if a.name == "device.watch"]
+    assert watch.idempotent and [p.key for p in watch.params] == ["activity"]
 
 
 def test_unknown_action_is_not_sent(camera):
