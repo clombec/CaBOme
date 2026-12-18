@@ -4,7 +4,7 @@ __main__.py
 
 Starts CaBOme: `python -m cabome`.
 
-Listens on 127.0.0.1 (this machine only) by default, port 8765. Both can be
+Listens on 127.0.0.1 (this machine only) by default, port 8766. Both can be
 changed by $CABOME_HOST and $CABOME_PORT, e.g. to let CaBO reach it from
 another machine of the cabinet.
 """
@@ -22,7 +22,7 @@ from .logger import setup_logger
 from .paths import token_file
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8765
+DEFAULT_PORT = 8766  # 8765 is OralData's OAuth redirect (fixed on their side)
 
 
 def main() -> None:

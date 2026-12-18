@@ -47,7 +47,7 @@ python -m venv .venv
 .venv\Scripts\python -m cabome
 ```
 
-It listens on `127.0.0.1:8765` (this machine only). `CABOME_HOST` and
+It listens on `127.0.0.1:8766` (this machine only). `CABOME_HOST` and
 `CABOME_PORT` change that.
 
 Its files live in `%LOCALAPPDATA%\CaBOme` (or `$CABOME_HOME`):
